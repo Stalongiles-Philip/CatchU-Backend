@@ -1,0 +1,206 @@
+openapi: 3.0.3
+info:
+  title: CatchU API
+  version: 0.2.0
+  description: >
+    Day 2 slice of the CatchU contract: the read-only calls that the app skeleton's
+    screens need. Day 3 grows this file into the full contract. The Java and Python
+    backends both implement it and must answer identically.
+servers:
+  - url: http://localhost:8080
+    description: Java + Spring Boot
+  - url: http://localhost:8000
+    description: Python + FastAPI
+security:
+  - bearer: []
+
+paths:
+  /health:
+    get:
+      summary: Is the server up and can it reach its database?
+      operationId: getHealth
+      security: []
+      responses:
+        '200':
+          description: Up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          description: Running, but the database is unreachable
+
+  /v1/me:
+    get:
+      summary: The signed-in user
+      description: >
+        Used by Splash to pick the next screen (401 = Auth, onboardingComplete false =
+        Onboarding, true = Main) and by the Profile tab.
+      operationId: getMe
+      responses:
+        '200':
+          description: The signed-in user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/cities:
+    get:
+      summary: Search cities by the start of their name
+      description: Ignores upper and lower case. At most 20 results, sorted by name.
+      operationId: searchCities
+      parameters:
+        - name: query
+          in: query
+          description: Leave empty to get the first 20 cities.
+          schema: { type: string, default: '' }
+      responses:
+        '200':
+          description: Matching cities
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CityList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/friends:
+    get:
+      summary: The signed-in user's friends, sorted by name
+      operationId: listFriends
+      parameters:
+        - name: scope
+          in: query
+          description: >
+            `city` returns only friends who live in the same city as the signed-in user.
+            It is empty when the user has not picked a city yet.
+          schema: { type: string, enum: [city, all], default: city }
+      responses:
+        '200':
+          description: Friends
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FriendList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/meetings:
+    get:
+      summary: Meetings the signed-in user takes part in
+      description: Upcoming meetings come soonest first, past meetings most recent first.
+      operationId: listMeetings
+      parameters:
+        - name: filter
+          in: query
+          schema: { type: string, enum: [upcoming, past], default: upcoming }
+      responses:
+        '200':
+          description: Meetings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MeetingList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: Day 2 accepts fixed demo tokens (dev-asha, dev-ravi, dev-new). JWTs replace them.
+
+  responses:
+    BadRequest:
+      description: A parameter is not valid
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: The bearer token is missing or unknown
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [UP, DOWN] }
+
+    City:
+      type: object
+      required: [id, name, state, countryCode]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string, example: Bengaluru }
+        state: { type: string, example: Karnataka }
+        countryCode: { type: string, example: IN }
+
+    Me:
+      type: object
+      required: [id, displayName, city, onboardingComplete]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string, nullable: true, description: Null until onboarding }
+        city:
+          nullable: true
+          description: Null until onboarding
+          allOf: [{ $ref: '#/components/schemas/City' }]
+        onboardingComplete: { type: boolean }
+
+    Friend:
+      type: object
+      required: [id, displayName, city]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        city: { $ref: '#/components/schemas/City' }
+
+    Participant:
+      type: object
+      required: [userId, displayName, rsvp]
+      properties:
+        userId: { type: string, format: uuid }
+        displayName: { type: string }
+        rsvp: { type: string, enum: [PENDING, ACCEPTED, DECLINED, MAYBE] }
+
+    Meeting:
+      type: object
+      required: [id, organizerId, title, placeName, startsAt, status, participants]
+      properties:
+        id: { type: string, format: uuid }
+        organizerId: { type: string, format: uuid }
+        title: { type: string }
+        placeName: { type: string }
+        startsAt: { type: string, format: date-time, description: UTC }
+        status: { type: string, enum: [PROPOSED, CONFIRMED, COMPLETED, CANCELLED] }
+        participants:
+          type: array
+          description: Everyone in the meeting, the organizer included, sorted by name.
+          items: { $ref: '#/components/schemas/Participant' }
+
+    CityList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/City' } }
+    FriendList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Friend' } }
+    MeetingList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Meeting' } }
+
+    Problem:
+      type: object
+      description: RFC 7807 error body. Show or log `detail`, but never branch on its text.
+      required: [type, title, status, detail, instance]
+      properties:
+        type: { type: string, example: about:blank }
+        title: { type: string, example: Unauthorized }
+        status: { type: integer, example: 401 }
+        detail: { type: string }
+        instance: { type: string, example: /v1/me }

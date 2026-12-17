@@ -1,0 +1,24 @@
+# One Postgres server with a separate database for each backend track.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: catchu
+      POSTGRES_PASSWORD: catchu
+      POSTGRES_DB: catchu_java
+    ports:
+      # 5433 on your machine, so it does not clash with a Postgres you already run on 5432.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/create-python-db.sql:/docker-entrypoint-initdb.d/create-python-db.sql:ro
+    healthcheck:
+      # -h forces TCP: the image's first-run setup only listens on a socket, so this
+      # stays unhealthy until both databases exist.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U catchu -d catchu_python"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  postgres-data:
