@@ -1,0 +1,20 @@
+# Settings for every environment. Production supplies the CATCHU_DB_* variables.
+# Demo data and demo tokens are off here and only switched on by application-local.yml.
+spring:
+  application:
+    name: catchu-backend
+  datasource:
+    url: ${CATCHU_DB_URL}
+    username: ${CATCHU_DB_USER}
+    password: ${CATCHU_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # Flyway owns the schema; Hibernate only checks that it matches
+
+management:
+  endpoints:
+    web:
+      base-path: /         # health is at /health, the same as the Python track
+      exposure:
+        include: health

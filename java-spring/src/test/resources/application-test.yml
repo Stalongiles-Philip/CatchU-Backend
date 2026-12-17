@@ -1,0 +1,8 @@
+# The database comes from AbstractIntegrationTest.
+catchu:
+  demo-data: true
+  auth:
+    dev-tokens:
+      dev-asha: "00000000-0000-4000-8000-000000000001"
+      dev-new: "00000000-0000-4000-8000-000000000006"
+      dev-deleted: "00000000-0000-4000-8000-0000000000ff"

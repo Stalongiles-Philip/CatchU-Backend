@@ -1,0 +1,12 @@
+# Gradle / build
+.gradle/
+build/
+
+# Local secrets
+.env
+
+# Editors
+.idea/
+.vscode/
+*.iml
+.DS_Store
