@@ -115,3 +115,24 @@ environment variables, and there are no demo tokens or demo data:
 1. If the API changes, update `contract/openapi.yaml` first, then the code and `ApiTest`.
 2. Branch `feat/dNN-<slug>` off `main` and open a pull request titled `[DNN] <title>`.
 3. Merge once CI is green.
+
+## Deploy on Render
+
+The server runs on Render as a **Web Service** with the Docker runtime (Render has no native Java runtime).
+
+| Setting | Value |
+|---|---|
+| Runtime | Docker |
+| Dockerfile path | `./java-spring/Dockerfile` (build context: repository root) |
+| Health check path | `/health` |
+
+Environment variables:
+
+| Variable | Value |
+|---|---|
+| `CATCHU_DB_URL` | `jdbc:postgresql://<host>:5432/<database>` (Render's internal hostname for its Postgres) |
+| `CATCHU_DB_USER` / `CATCHU_DB_PASSWORD` | From the Render Postgres page |
+| `SPRING_PROFILES_ACTIVE` | `demo` for a test server that loads the demo data and accepts the demo tokens; leave unset otherwise |
+
+Render sets `PORT`, and the server listens on it. Free web services sleep after 15 minutes without
+traffic, and a Java server takes a while to wake up, so use a paid instance for a server that stays up.

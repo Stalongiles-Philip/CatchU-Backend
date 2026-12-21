@@ -12,6 +12,9 @@ spring:
     hibernate:
       ddl-auto: validate   # Flyway owns the schema; Hibernate only checks that it matches
 
+server:
+  port: ${PORT:8080}       # Render (and most hosts) say which port to use in PORT
+
 management:
   endpoints:
     web:
