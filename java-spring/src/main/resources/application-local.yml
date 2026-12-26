@@ -2,6 +2,9 @@ server:
   address: 127.0.0.1       # this machine only; phones reach it through `adb reverse`
 
 spring:
+  config:
+    # Sign-in keys for development: `./gradlew signInSetup` writes them. Not committed.
+    import: optional:file:.env[.properties]
   datasource:
     url: jdbc:postgresql://localhost:5433/catchu_java
     username: catchu
@@ -10,6 +13,8 @@ spring:
 catchu:
   demo-data: true
   auth:
+    jwt:
+      ephemeral-key-allowed: true   # when .env has no key; see AuthProperties
     dev-tokens:
       dev-asha: "00000000-0000-4000-8000-000000000001"
       dev-ravi: "00000000-0000-4000-8000-000000000002"
