@@ -4,7 +4,6 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasSize;
-import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -47,18 +46,22 @@ class ApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value("00000000-0000-4000-8000-000000000001"))
                 .andExpect(jsonPath("$.displayName").value("Asha"))
+                .andExpect(jsonPath("$.city.id").value("1"))
                 .andExpect(jsonPath("$.city.name").value("Bengaluru"))
+                .andExpect(jsonPath("$.city.region").value("Karnataka"))
                 .andExpect(jsonPath("$.city.countryCode").value("IN"))
-                .andExpect(jsonPath("$.onboardingComplete").value(true));
+                .andExpect(jsonPath("$.onboardingCompleted").value(true))
+                .andExpect(jsonPath("$.identities", empty()));
     }
 
     @Test
     void meForANewUser() throws Exception {
         getAs("dev-new", "/v1/me")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.displayName").value(nullValue()))
-                .andExpect(jsonPath("$.city").value(nullValue()))
-                .andExpect(jsonPath("$.onboardingComplete").value(false));
+                // Left out, not null: the contract never sends explicit nulls.
+                .andExpect(jsonPath("$.displayName").doesNotExist())
+                .andExpect(jsonPath("$.city").doesNotExist())
+                .andExpect(jsonPath("$.onboardingCompleted").value(false));
     }
 
     @ParameterizedTest
@@ -70,6 +73,7 @@ class ApiTest extends AbstractIntegrationTest {
                     .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                     .andExpect(jsonPath("$.title").value("Unauthorized"))
                     .andExpect(jsonPath("$.status").value(401))
+                    .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
                     .andExpect(jsonPath("$.instance").value(path));
         }
     }
@@ -151,13 +155,15 @@ class ApiTest extends AbstractIntegrationTest {
         getAsAsha(path)
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.title").value("Bad Request"));
+                .andExpect(jsonPath("$.title").value("Bad Request"))
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
 
     @Test
     void unknownPathIsA404Problem() throws Exception {
         getAsAsha("/v1/nope")
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.instance").value("/v1/nope"));
+                .andExpect(jsonPath("$.instance").value("/v1/nope"))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 }

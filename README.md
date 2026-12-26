@@ -1,7 +1,8 @@
 # CatchU backend
 
 The Java and Spring Boot server for the [CatchU Android app](https://github.com/Stalongiles-Philip/CatchU-Android).
-So far it serves the read-only calls behind the app's screens: profile, city search, friends and meetings.
+So far it serves sign-in with Google and Facebook, sessions with token refresh, and the read-only calls
+behind the app's screens: profile, city search, friends and meetings.
 
 | Path | What it holds |
 |---|---|
@@ -9,21 +10,32 @@ So far it serves the read-only calls behind the app's screens: profile, city sea
 | `contract/openapi.yaml` | The part of the API this server implements. The full contract is `docs/api/openapi.yaml` in the Android repo |
 | `contract/demo_data.sql` | Demo people, friends and meetings, loaded on every start in development |
 | `docker-compose.yml` | The Postgres database for local development, on port **5433** |
+| `docs/social-sign-in.md` | How Google and Facebook sign-in are checked, the settings they need, and how they match the app's |
 
 ## API
 
 | Call | Returns |
 |---|---|
 | `GET /health` | Whether the server is up and can reach its database. Needs no token |
-| `GET /v1/me` | The signed-in user. `onboardingComplete` is `false` until they have a name and city |
+| `POST /v1/auth/google` | Signs in with a Google ID token: tokens, the user, and whether the account is new. Needs no token |
+| `POST /v1/auth/facebook` | The same with a Facebook access token. Needs no token |
+| `POST /v1/auth/refresh` | A new token pair for a refresh token. Each refresh token works once. Needs no token |
+| `POST /v1/auth/logout` | Ends the session of the given refresh token |
+| `POST /v1/auth/logout-all` | Ends all of the user's sessions |
+| `GET /v1/me` | The signed-in user, as in the sign-in answer. `onboardingCompleted` is `false` until they have a name and city |
 | `GET /v1/cities?query=ben` | Up to 20 cities whose name starts with the query |
 | `GET /v1/friends?scope=city` or `scope=all` | Your friends in your own city, or all of them |
 | `GET /v1/meetings?filter=upcoming` or `filter=past` | Meetings you take part in |
 
-Every `/v1` call needs a token. A missing or unknown one gets `401`, and a bad parameter gets `400`.
-Errors use the [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
+Every other `/v1` call needs the access token from sign-in or refresh, as `Authorization: Bearer <token>`.
+A missing, expired or unknown one gets `401`, and a bad parameter gets `400`. Errors use the
+[problem details](https://www.rfc-editor.org/rfc/rfc9457) format with a machine-readable `code`, such as
+`UNAUTHORIZED` or `SIGN_IN_NOT_CONFIGURED`.
 
-There is no login call yet. In development, send one of these demo tokens:
+Sessions, the checks on Google and Facebook tokens, and the settings they need are explained in
+[docs/social-sign-in.md](docs/social-sign-in.md).
+
+In development you can also send one of these demo tokens instead of signing in:
 
 | `Authorization` header | Who you are |
 |---|---|
@@ -33,6 +45,7 @@ There is no login call yet. In development, send one of these demo tokens:
 | `Bearer dev-ravi` | Ravi, one of Asha's friends |
 
 The demo tokens and demo data are switched on only by `application-local.yml`, which `bootRun` uses.
+Production has neither.
 
 ## Run it
 
@@ -44,19 +57,32 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and J
 docker compose up -d --wait
 ```
 
-**2. Start the server**
+**2. Set up sign-in** (once)
 
 ```bash
 cd java-spring
+./gradlew signInSetup
+```
+
+This writes `java-spring/.env` (not committed): a key for signing access tokens, plus the Google and
+Facebook IDs copied from the Android app's `local.properties`. It lists what is still missing, such as
+the Facebook app secret. Without Google or Facebook values the server still starts; those sign-in calls
+then answer `503`. See [docs/social-sign-in.md](docs/social-sign-in.md).
+
+**3. Start the server**
+
+```bash
 ./gradlew bootRun          # Windows: gradlew.bat bootRun
 ```
+
+The log says which sign-in providers are on.
 
 Open http://localhost:8080/swagger-ui.html, press **Authorize** and enter `dev-asha`.
 
 Start the server with `bootRun`, not with the IDE's run button on `CatchuApplication`. `bootRun` is
-what selects the `local` settings with the database address and demo tokens.
+what selects the `local` settings with the database address, demo tokens and `.env`.
 
-**3. Stop**
+**4. Stop**
 
 Press Ctrl+C in the server's terminal, then run `docker compose down`. The data is kept for next time;
 `docker compose down -v` deletes it.
@@ -84,15 +110,22 @@ The tests start their own throwaway Postgres through Docker (Testcontainers), so
 but the database from `docker compose` is not needed.
 
 - `ApiTest` calls every endpoint and checks the answers, the `400` and `401` errors, and the demo users.
+- `SignInApiTest` signs in with Google and Facebook, then refreshes, replays a used refresh token, and
+  signs out, all through the API.
+- `GoogleTokenVerifierTest` and `FacebookTokenVerifierTest` check forged, expired and foreign tokens and
+  unreachable providers. `AccessTokensTest` does the same for CatchU's own tokens.
 - `ModularityTest` checks that the modules only use each other's public types and have no cycles.
+
+Google and Facebook are replaced by `ProviderStub`, a local server with a test signing key, so the
+tests never reach the internet.
 
 GitHub Actions runs `./gradlew check` on every pull request and every push to `main`
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ## Code layout
 
-Each feature is a module in its own package under `com.catchu`: `auth`, `user`, `city`, `friends`,
-`meeting`, and `shared` for errors and common types. Only the types another module needs are public;
+Each feature is a module in its own package under `com.catchu`: `auth` (sessions and tokens), `signin`
+(Google and Facebook), `user`, `city`, `friends`, `meeting`, and `shared` for errors and common types. Only the types another module needs are public;
 the rest are package-private.
 
 Flyway creates the tables from `java-spring/src/main/resources/db/migration` when the server starts.
@@ -101,14 +134,25 @@ and never edit one that has already run.
 
 ## Production settings
 
-`application.yml` holds the settings for every environment. The database comes from these
-environment variables, and there are no demo tokens or demo data:
+`application.yml` holds the settings for every environment. These come from environment variables,
+and there are no demo tokens or demo data:
 
 | Variable | Example |
 |---|---|
 | `CATCHU_DB_URL` | `jdbc:postgresql://db.example.com:5432/catchu` |
 | `CATCHU_DB_USER` | `catchu` |
 | `CATCHU_DB_PASSWORD` | (secret) |
+| `CATCHU_JWT_PRIVATE_KEY` | (secret) RSA key that signs access tokens. Required: the server does not start without it |
+| `CATCHU_GOOGLE_CLIENT_IDS` | `1234-abc.apps.googleusercontent.com`, the Google web client |
+| `CATCHU_GOOGLE_ANDROID_CLIENT_IDS` | Optional. The Android clients allowed to request tokens |
+| `CATCHU_FACEBOOK_APP_ID` | `1234567890123456` |
+| `CATCHU_FACEBOOK_APP_SECRET` | (secret) |
+
+Generate a separate key for each environment, once, and keep it. This prints one as a single line:
+
+```bash
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 | tr -d '\n'
+```
 
 ## Making a change
 

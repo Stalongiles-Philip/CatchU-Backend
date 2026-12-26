@@ -21,3 +21,19 @@ management:
       base-path: /         # health is at /health, the same as the Python track
       exposure:
         include: health
+
+# Sign-in and sessions. Blank values switch a provider off. See docs/social-sign-in.md.
+catchu:
+  auth:
+    access-token-lifetime: 15m
+    refresh-token-lifetime: 30d
+    jwt:
+      private-key: ${CATCHU_JWT_PRIVATE_KEY:}
+  sign-in:
+    google:
+      client-ids: ${CATCHU_GOOGLE_CLIENT_IDS:}
+      android-client-ids: ${CATCHU_GOOGLE_ANDROID_CLIENT_IDS:}
+    facebook:
+      app-id: ${CATCHU_FACEBOOK_APP_ID:}
+      app-secret: ${CATCHU_FACEBOOK_APP_SECRET:}
+      graph-version: v26.0

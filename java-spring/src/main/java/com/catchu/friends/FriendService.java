@@ -21,11 +21,15 @@ class FriendService {
 
     @Transactional(readOnly = true)
     List<UserSummary> list(UUID userId, FriendScope scope) {
-        CityResponse myCity = users.getMe(userId).city();
+        Long myCityId = users.cityIdOf(userId);
         List<UserSummary> friends = users.findSummaries(connections.findFriendIds(userId));
         return switch (scope) {
             case ALL -> friends;
-            case CITY -> friends.stream().filter(friend -> friend.city().equals(myCity)).toList();
+            case CITY -> friends.stream().filter(friend -> isIn(friend.city(), myCityId)).toList();
         };
+    }
+
+    private static boolean isIn(CityResponse city, Long cityId) {
+        return city != null && cityId != null && city.id() == cityId;
     }
 }
