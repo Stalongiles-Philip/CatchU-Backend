@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,16 +28,35 @@ public class UserService {
     private final UserRepository users;
     private final IdentityRepository identities;
     private final CityService cities;
+    private final ApplicationEventPublisher events;
 
-    UserService(UserRepository users, IdentityRepository identities, CityService cities) {
+    UserService(
+            UserRepository users,
+            IdentityRepository identities,
+            CityService cities,
+            ApplicationEventPublisher events) {
         this.users = users;
         this.identities = identities;
         this.cities = cities;
+        this.events = events;
     }
 
     public UserResponse getMe(UUID userId) {
         // A valid token for an account that no longer exists is also a 401.
         return toResponse(users.findById(userId).orElseThrow(UnauthorizedException::new));
+    }
+
+    /**
+     * Deletes the account and everything that belongs to it. Other modules remove their own data
+     * when they get {@link AccountDeleted}. Sign-in identities, friend connections and refresh
+     * tokens go with the user row (on delete cascade in the database), so every session ends.
+     * An access token that was already issued stops working at once, because the account is gone (401).
+     */
+    @Transactional
+    public void deleteAccount(UUID userId) {
+        User user = users.findById(userId).orElseThrow(UnauthorizedException::new);
+        events.publishEvent(new AccountDeleted(userId));
+        users.delete(user);
     }
 
     /** The user's city, or null before onboarding. 401 if the account is gone. */
