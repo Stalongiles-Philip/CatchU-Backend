@@ -176,7 +176,11 @@ Environment variables:
 |---|---|
 | `CATCHU_DB_URL` | `jdbc:postgresql://<host>:5432/<database>` (Render's internal hostname for its Postgres) |
 | `CATCHU_DB_USER` / `CATCHU_DB_PASSWORD` | From the Render Postgres page |
-| `SPRING_PROFILES_ACTIVE` | `demo` for a test server that loads the demo data and accepts the demo tokens; leave unset otherwise |
+| `CATCHU_JWT_PRIVATE_KEY` | Required. A key made for this server only; see [docs/social-sign-in.md](docs/social-sign-in.md#production) |
+| `CATCHU_GOOGLE_CLIENT_IDS` | The Google web client ID, the same as in the Android app. Blank switches Google sign-in off |
+| `CATCHU_FACEBOOK_APP_ID` / `CATCHU_FACEBOOK_APP_SECRET` | From Meta for Developers. Blank switches Facebook sign-in off |
+
+There is no demo profile on a hosted server: it has no demo data and accepts no demo tokens, so every call needs a real sign-in.
 
 Render sets `PORT`, and the server listens on it. Free web services sleep after 15 minutes without
 traffic, and a Java server takes a while to wake up, so use a paid instance for a server that stays up.
