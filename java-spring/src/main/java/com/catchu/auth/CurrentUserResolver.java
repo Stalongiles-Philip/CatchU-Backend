@@ -11,11 +11,10 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
 /**
- * Who is calling?
+ * Who is calling? The bearer token is an access token issued at sign-in or refresh.
  *
- * <p>Day 2 looks the bearer token up in a fixed table from the settings. The table is empty
- * unless a developer fills it in, so nothing can sign in to a production server yet. Real JWTs
- * replace the lookup later; {@link CurrentUser} and every controller using it stay the same.
+ * <p>In development and tests it can also be one of the fixed demo tokens from the settings
+ * ({@code catchu.auth.dev-tokens}), which production does not have.
  */
 @Component
 class CurrentUserResolver implements HandlerMethodArgumentResolver {
@@ -23,9 +22,11 @@ class CurrentUserResolver implements HandlerMethodArgumentResolver {
     private static final String PREFIX = "Bearer ";
 
     private final AuthProperties properties;
+    private final AccessTokens accessTokens;
 
-    CurrentUserResolver(AuthProperties properties) {
+    CurrentUserResolver(AuthProperties properties, AccessTokens accessTokens) {
         this.properties = properties;
+        this.accessTokens = accessTokens;
     }
 
     @Override
@@ -44,10 +45,11 @@ class CurrentUserResolver implements HandlerMethodArgumentResolver {
         if (header == null || !header.regionMatches(true, 0, PREFIX, 0, PREFIX.length())) {
             throw new UnauthorizedException();
         }
-        UUID userId = properties.devTokens().get(header.substring(PREFIX.length()).strip());
-        if (userId == null) {
-            throw new UnauthorizedException();
+        String token = header.substring(PREFIX.length()).strip();
+        UUID devUser = properties.devTokens().get(token);
+        if (devUser != null) {
+            return devUser;
         }
-        return userId;
+        return accessTokens.verify(token).orElseThrow(UnauthorizedException::new);
     }
 }
