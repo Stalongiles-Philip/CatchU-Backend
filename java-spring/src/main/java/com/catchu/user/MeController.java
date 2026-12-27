@@ -15,7 +15,7 @@ class MeController {
     }
 
     @GetMapping("/v1/me")
-    MeResponse me(@CurrentUser UUID userId) {
+    UserResponse me(@CurrentUser UUID userId) {
         return users.getMe(userId);
     }
 }

@@ -1,7 +1,15 @@
-# The database comes from AbstractIntegrationTest.
+# The database, Google's keys and the Graph API come from AbstractIntegrationTest.
 catchu:
   demo-data: true
+  sign-in:
+    google:
+      client-ids: test-web-client.apps.googleusercontent.com
+    facebook:
+      app-id: "1234567890"
+      app-secret: test-app-secret
   auth:
+    jwt:
+      ephemeral-key-allowed: true
     dev-tokens:
       dev-asha: "00000000-0000-4000-8000-000000000001"
       dev-new: "00000000-0000-4000-8000-000000000006"
