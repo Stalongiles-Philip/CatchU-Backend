@@ -1,16 +1,16 @@
 openapi: 3.0.3
 info:
   title: CatchU API
-  version: 0.2.0
+  version: 0.3.0
   description: >
-    Day 2 slice of the CatchU contract: the read-only calls that the app skeleton's
-    screens need. Day 3 grows this file into the full contract. The Java and Python
-    backends both implement it and must answer identically.
+    The part of the CatchU contract that this server implements so far: sign-in with
+    Google and Facebook, sessions, and the read-only calls behind the app's screens.
+    The full contract is docs/api/openapi.yaml in the Android repo; where they overlap,
+    this file follows it. Fields without a value are left out, never sent as null, in
+    every schema the full contract defines (AuthSession, TokenPair, User).
 servers:
   - url: http://localhost:8080
     description: Java + Spring Boot
-  - url: http://localhost:8000
-    description: Python + FastAPI
 security:
   - bearer: []
 
@@ -29,19 +29,121 @@ paths:
         '503':
           description: Running, but the database is unreachable
 
+  /v1/auth/google:
+    post:
+      summary: Sign in with a Google ID token
+      description: >
+        The token must be signed by Google, issued for one of CATCHU_GOOGLE_CLIENT_IDS (the
+        web client) and, if CATCHU_GOOGLE_ANDROID_CLIENT_IDS is set, requested by one of those
+        Android clients. The first sign-in creates the account. A new Google account whose
+        verified email matches a verified email of an existing account joins that account.
+      operationId: signInWithGoogle
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/AuthSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /v1/auth/facebook:
+    post:
+      summary: Sign in with a Facebook access token
+      description: >
+        Checked with the Graph API: debug_token must say the token is valid and was issued to
+        CATCHU_FACEBOOK_APP_ID. Facebook emails count as unverified, so they never join accounts.
+      operationId: signInWithFacebook
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accessToken]
+              properties:
+                accessToken: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/AuthSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /v1/auth/refresh:
+    post:
+      summary: Exchange a refresh token for a new token pair
+      description: >
+        Refresh tokens are single-use. Reusing one revokes every token descended from the same
+        sign-in, and the user has to sign in again.
+      operationId: refreshTokens
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+      responses:
+        '200':
+          description: New token pair
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/auth/logout:
+    post:
+      summary: Sign out of this session
+      description: A refresh token that is unknown, or belongs to someone else, is ignored.
+      operationId: logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefreshTokenRequest' }
+      responses:
+        '204': { description: Signed out }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /v1/auth/logout-all:
+    post:
+      summary: Sign out of every device
+      description: Access tokens already issued keep working until they expire (15 minutes).
+      operationId: logoutAll
+      responses:
+        '204': { description: Signed out everywhere }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /v1/me:
     get:
       summary: The signed-in user
-      description: >
-        Used by Splash to pick the next screen (401 = Auth, onboardingComplete false =
-        Onboarding, true = Main) and by the Profile tab.
+      description: The same User as in the sign-in answer. Used by the Profile tab.
       operationId: getMe
       responses:
         '200':
           description: The signed-in user
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Me' }
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      summary: Delete the signed-in account
+      description: >
+        Permanently deletes the account and its data: the profile, sign-in links, friend
+        connections and every session. Meetings the user organised are deleted, and the user
+        is removed from meetings they only joined. Cannot be undone. Access tokens issued before
+        stop working at once.
+      operationId: deleteMe
+      responses:
+        '204': { description: The account is deleted }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /v1/cities:
@@ -105,7 +207,10 @@ components:
     bearer:
       type: http
       scheme: bearer
-      description: Day 2 accepts fixed demo tokens (dev-asha, dev-ravi, dev-new). JWTs replace them.
+      bearerFormat: JWT
+      description: >
+        The access token from sign-in or refresh (RS256, 15 minutes). In development the
+        demo tokens dev-asha, dev-ravi and dev-new also work.
 
   responses:
     BadRequest:
@@ -114,10 +219,22 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
     Unauthorized:
-      description: The bearer token is missing or unknown
+      description: The credentials are missing, expired, revoked or were not accepted (code UNAUTHORIZED)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
+    SignInUnavailable:
+      description: >
+        Not the caller's fault: the provider is not set up on this server
+        (SIGN_IN_NOT_CONFIGURED), or Google or Facebook could not be reached (PROVIDER_UNAVAILABLE)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    AuthSession:
+      description: Signed in
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/AuthSession' }
 
   schemas:
     Health:
@@ -135,17 +252,55 @@ components:
         state: { type: string, example: Karnataka }
         countryCode: { type: string, example: IN }
 
-    Me:
+    RefreshTokenRequest:
       type: object
-      required: [id, displayName, city, onboardingComplete]
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, expiresInSeconds]
+      properties:
+        accessToken: { type: string, description: JWT sent as the bearer token }
+        refreshToken: { type: string }
+        expiresInSeconds: { type: integer, description: Lifetime of the access token, example: 900 }
+
+    AuthSession:
+      type: object
+      required: [tokens, user, isNewUser]
+      properties:
+        tokens: { $ref: '#/components/schemas/TokenPair' }
+        user: { $ref: '#/components/schemas/User' }
+        isNewUser: { type: boolean, description: True when this sign-in created the account }
+
+    User:
+      type: object
+      description: >
+        The full contract's User. Splash picks the next screen from onboardingCompleted
+        (false = Onboarding, true = Main). phoneNumber comes with phone sign-in (plan Day 25).
+      required: [id, onboardingCompleted, identities]
       properties:
         id: { type: string, format: uuid }
-        displayName: { type: string, nullable: true, description: Null until onboarding }
-        city:
-          nullable: true
-          description: Null until onboarding
-          allOf: [{ $ref: '#/components/schemas/City' }]
-        onboardingComplete: { type: boolean }
+        displayName: { type: string, description: Suggested by Google or Facebook; confirmed in onboarding }
+        phoneNumber: { type: string }
+        email: { type: string, format: email }
+        avatarUrl: { type: string, format: uri }
+        city: { $ref: '#/components/schemas/UserCity' }
+        onboardingCompleted: { type: boolean }
+        identities:
+          type: array
+          items: { type: string, enum: [PHONE, GOOGLE, FACEBOOK] }
+
+    UserCity:
+      type: object
+      description: The full contract's City. The other calls here still use City until plan Day 38.
+      required: [id, name, countryCode]
+      properties:
+        id: { type: string, example: '1' }
+        name: { type: string, example: Bengaluru }
+        region: { type: string, example: Karnataka }
+        countryCode: { type: string, example: IN }
 
     Friend:
       type: object
@@ -196,11 +351,17 @@ components:
 
     Problem:
       type: object
-      description: RFC 7807 error body. Show or log `detail`, but never branch on its text.
-      required: [type, title, status, detail, instance]
+      description: RFC 7807 error body. Branch on `code`; show or log `detail`, but never branch on its text.
+      required: [type, title, status, detail, instance, code]
       properties:
-        type: { type: string, example: about:blank }
+        type: { type: string, example: 'about:blank' }
         title: { type: string, example: Unauthorized }
         status: { type: integer, example: 401 }
         detail: { type: string }
         instance: { type: string, example: /v1/me }
+        code:
+          type: string
+          description: >
+            UNAUTHORIZED, VALIDATION_FAILED, NOT_FOUND, SIGN_IN_NOT_CONFIGURED,
+            PROVIDER_UNAVAILABLE, INTERNAL_ERROR, or another value the client does not know yet
+          example: UNAUTHORIZED
