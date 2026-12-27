@@ -12,11 +12,13 @@ import org.testcontainers.containers.PostgreSQLContainer;
 /**
  * Starts the whole application against a throwaway Postgres in Docker, shared by all tests.
  * Google and Facebook are {@link ProviderStub}, also shared.
+ *
+ * <p>Public so that tests in a module's own package can call its package-private services directly.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-abstract class AbstractIntegrationTest {
+public abstract class AbstractIntegrationTest {
 
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
