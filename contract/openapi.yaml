@@ -134,6 +134,17 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      summary: Delete the signed-in account
+      description: >
+        Permanently deletes the account and its data: the profile, sign-in links, friend
+        connections and every session. Meetings the user organised are deleted, and the user
+        is removed from meetings they only joined. Cannot be undone. Access tokens issued before
+        stop working at once.
+      operationId: deleteMe
+      responses:
+        '204': { description: The account is deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /v1/cities:
     get:
