@@ -13,7 +13,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
  * Starts the whole application against a throwaway Postgres in Docker, shared by all tests.
  * Google and Facebook are {@link ProviderStub}, also shared.
  *
- * <p>Public so that tests in a module's own package can call its package-private services directly.
+ * <p>Public so that a test in a module's own package, such as {@code com.catchu.auth}, can extend it and
+ * call that module's package-private services directly.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
