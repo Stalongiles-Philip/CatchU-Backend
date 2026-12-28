@@ -2,6 +2,7 @@ package com.catchu.user;
 
 import com.catchu.city.CityResponse;
 import com.catchu.city.CityService;
+import com.catchu.shared.BadRequestException;
 import com.catchu.shared.UnauthorizedException;
 import java.time.Instant;
 import java.util.Collection;
@@ -25,6 +26,9 @@ public class UserService {
             Comparator.comparing((UserSummary user) -> user.displayName().toLowerCase(Locale.ROOT))
                     .thenComparing(user -> user.id().toString());
 
+    /** Longest name a user can choose (plan decision 2), counted in Unicode code points as the app does. */
+    public static final int MAX_NAME_LENGTH = 25;
+
     private final UserRepository users;
     private final IdentityRepository identities;
     private final CityService cities;
@@ -44,6 +48,44 @@ public class UserService {
     public UserResponse getMe(UUID userId) {
         // A valid token for an account that no longer exists is also a 401.
         return toResponse(users.findById(userId).orElseThrow(UnauthorizedException::new));
+    }
+
+    /**
+     * Changes what is given and keeps the rest (PATCH /v1/me).
+     *
+     * @param displayName the name friends see: 1 to {@value #MAX_NAME_LENGTH} characters once the
+     *     spaces around it are removed (plan decision 2). Null keeps the name
+     * @param onboardingCompleted only true is allowed: finishing onboarding cannot be undone. It needs
+     *     a name, from this request or from before, and no city (plan decision 3). Null changes nothing
+     */
+    @Transactional
+    public UserResponse updateMe(UUID userId, String displayName, Boolean onboardingCompleted) {
+        User user = users.findById(userId).orElseThrow(UnauthorizedException::new);
+        if (displayName != null) {
+            user.rename(validName(displayName));
+        }
+        if (onboardingCompleted != null) {
+            if (!onboardingCompleted) {
+                throw new BadRequestException("onboardingCompleted can only be set to true");
+            }
+            if (user.getDisplayName() == null) {
+                throw new BadRequestException("A name is needed to finish onboarding: send displayName too");
+            }
+            user.completeOnboarding();
+        }
+        return toResponse(user);
+    }
+
+    private static String validName(String name) {
+        String stripped = name.strip();
+        int length = stripped.codePointCount(0, stripped.length());
+        if (length == 0 || length > MAX_NAME_LENGTH) {
+            throw new BadRequestException("displayName must be 1 to " + MAX_NAME_LENGTH + " characters");
+        }
+        if (stripped.codePoints().anyMatch(Character::isISOControl)) {
+            throw new BadRequestException("displayName cannot contain line breaks or control characters");
+        }
+        return stripped;
     }
 
     /**

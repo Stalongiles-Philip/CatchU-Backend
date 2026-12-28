@@ -38,6 +38,19 @@ class User {
         }
     }
 
+    /** The name the user chose. {@link UserService} checks it first. */
+    void rename(String name) {
+        this.displayName = name;
+    }
+
+    /** Onboarding is finished for good. Needs a name (the database checks it too). */
+    void completeOnboarding() {
+        if (displayName == null) {
+            throw new IllegalStateException("A user without a name cannot finish onboarding");
+        }
+        this.onboardingComplete = true;
+    }
+
     UUID getId() {
         return id;
     }

@@ -134,6 +134,28 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      summary: Change the name, or finish onboarding
+      description: >
+        Fields that are left out, or null, stay unchanged. displayName is 1 to 25 characters
+        (Unicode code points) once the spaces around it are removed, on one line (plan decision
+        2). Send onboardingCompleted true when the user finishes onboarding: it needs a name, in
+        the same request or from before, and no city (plan decision 3). It cannot be set back to
+        false. Errors are 400 VALIDATION_FAILED.
+      operationId: updateMe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMeRequest' }
+      responses:
+        '200':
+          description: The user, changed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
     delete:
       summary: Delete the signed-in account
       description: >
@@ -282,7 +304,7 @@ components:
       required: [id, onboardingCompleted, identities]
       properties:
         id: { type: string, format: uuid }
-        displayName: { type: string, description: Suggested by Google or Facebook; confirmed in onboarding }
+        displayName: { type: string, description: From Google or Facebook, or chosen in the app's name step }
         phoneNumber: { type: string }
         email: { type: string, format: email }
         avatarUrl: { type: string, format: uri }
@@ -292,6 +314,11 @@ components:
           type: array
           items: { type: string, enum: [PHONE, GOOGLE, FACEBOOK] }
 
+    UpdateMeRequest:
+      type: object
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 25 }
+        onboardingCompleted: { type: boolean, enum: [true] }
     UserCity:
       type: object
       description: The full contract's City. The other calls here still use City until plan Day 38.
