@@ -34,5 +34,6 @@ public abstract class AbstractIntegrationTest {
     static void signInProviders(DynamicPropertyRegistry registry) {
         registry.add("catchu.sign-in.google.jwks-uri", () -> PROVIDERS.googleJwksUri().toString());
         registry.add("catchu.sign-in.facebook.graph-url", () -> PROVIDERS.facebookGraphUrl().toString());
+        registry.add("catchu.sign-in.firebase.jwks-uri", () -> PROVIDERS.firebaseJwksUri().toString());
     }
 }

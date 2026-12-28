@@ -7,6 +7,8 @@ catchu:
     facebook:
       app-id: "1234567890"
       app-secret: test-app-secret
+    firebase:
+      project-id: test-catchu
   auth:
     jwt:
       ephemeral-key-allowed: true

@@ -34,3 +34,5 @@ catchu:
       app-id: ${CATCHU_FACEBOOK_APP_ID:}
       app-secret: ${CATCHU_FACEBOOK_APP_SECRET:}
       graph-version: v26.0
+    firebase:
+      project-id: ${CATCHU_FIREBASE_PROJECT_ID:}

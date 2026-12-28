@@ -1,11 +1,12 @@
-# Google and Facebook sign-in on the server
+# Google, Facebook and phone sign-in on the server
 
-The Android app gets a token from Google or Facebook and sends it here. The server checks the token with the provider, finds or creates the account, and answers with a CatchU session. The app setup is in the Android repo: [docs/setup/social-sign-in.md](https://github.com/Stalongiles-Philip/CatchU-Android/blob/main/docs/setup/social-sign-in.md) (in [Android PR #4](https://github.com/Stalongiles-Philip/CatchU-Android/pull/4) until it is merged).
+The Android app gets a token from Google, Facebook or, for a phone number, Firebase, and sends it here. The server checks the token with the provider, finds or creates the account, and answers with a CatchU session. The app setup is in the Android repo: [docs/setup/social-sign-in.md](https://github.com/Stalongiles-Philip/CatchU-Android/blob/main/docs/setup/social-sign-in.md) (in [Android PR #4](https://github.com/Stalongiles-Philip/CatchU-Android/pull/4) until it is merged).
 
 ```
 App ── Google / Facebook SDK ──► ID token or access token
-App ── POST /v1/auth/google or /v1/auth/facebook ──► server checks the token with Google or Facebook
-                                                 ◄── AuthSession: tokens, user, isNewUser
+App ── Firebase Authentication: SMS code ──► Firebase ID token
+App ── POST /v1/auth/google, /facebook or /phone ──► server checks the token with Google, Facebook or Firebase
+                                                  ◄── AuthSession: tokens, user, isNewUser
 App ── bearer access token (15 min) ──► every other /v1 call
 App ── POST /v1/auth/refresh ──► new token pair; each refresh token works once
 ```
@@ -19,6 +20,7 @@ App ── POST /v1/auth/refresh ──► new token pair; each refresh token wo
 | `CATCHU_FACEBOOK_APP_ID` | `catchu.facebookAppId` (the same value) | No | Meta for Developers: App settings → Basic |
 | `CATCHU_FACEBOOK_APP_SECRET` | – (never in the app) | **Yes** | Meta for Developers: App settings → Basic → App secret |
 | – | `catchu.facebookClientToken` | No | Only the app uses it |
+| `CATCHU_FIREBASE_PROJECT_ID` | `app/src/prod/google-services.json` (its `project_id`) | No | Firebase console: Project settings → General → Project ID |
 | `CATCHU_JWT_PRIVATE_KEY` | – | **Yes** | Generated: `./gradlew signInSetup` |
 
 A provider with blank values is switched off: its sign-in call answers `503` with code `SIGN_IN_NOT_CONFIGURED`. At startup the server logs which providers are on.
@@ -31,6 +33,25 @@ The server never sees a SHA-1. Google and Facebook check it before they issue a 
 - **Facebook** checks the app's key hash, which comes from the SHA-1. The server then asks `debug_token` whether the token was issued to `CATCHU_FACEBOOK_APP_ID`, so a token that another app obtained for the same person is refused.
 
 To get the SHA-1 and key hash of each build, run `./gradlew :app:signingKeys` in the Android project.
+
+## Phone sign-in (Firebase)
+
+The app texts the code and checks it with Firebase Authentication (plan decision 1), so this server sends no SMS and needs no SMS provider. After the code is right, the app sends the Firebase ID token to `POST /v1/auth/phone`. The server accepts it only if:
+
+- it is signed by one of Firebase's keys (fetched from Google and cached);
+- `iss` is `https://securetoken.google.com/<project>` and `aud` is `<project>`, for `CATCHU_FIREBASE_PROJECT_ID`;
+- it has not expired, and `iat` and `auth_time` are not in the future;
+- it comes from a sign-in with a phone number (`firebase.sign_in_provider` is `phone`, and `phone_number` is set).
+
+The account is found by Firebase's user id (`sub`), stored as a `PHONE` identity. The server does not store the number. Firebase does: it keeps the number for as long as the Firebase user exists, so the privacy policy has to say that numbers go to Google.
+
+Firebase console, once per project:
+
+1. Add the Android apps `com.catchu.app` and `com.catchu.app.debug`, each with its SHA-1 and SHA-256 (`./gradlew :app:signingKeys` in the Android project). Download `google-services.json` for the app (see the Android guide).
+2. Authentication → Sign-in method: turn on **Phone**.
+3. Authentication → Settings → **SMS region policy**: allow India and any other country users sign in from. New projects allow none.
+4. For testing without SMS, add numbers under **Phone numbers for testing**, each with a fixed code.
+5. Set `CATCHU_FIREBASE_PROJECT_ID` on the server to the project ID.
 
 ## Set it up for local development
 
@@ -46,7 +67,8 @@ To get the SHA-1 and key hash of each build, run `./gradlew :app:signingKeys` in
    - It copies the Google web client ID and the Facebook app ID from `../../CatchU-Android/local.properties`. For a different folder, add `-PandroidDir=<path>`.
    - It reports what is missing, and any value that differs from the app's. It never prints a secret.
 3. Add `CATCHU_FACEBOOK_APP_SECRET` to `.env` by hand. `.env.example` explains each line.
-4. Restart `./gradlew bootRun` and check the log for `Google sign-in: on` and `Facebook sign-in: on`.
+4. For phone sign-in, add `CATCHU_FIREBASE_PROJECT_ID` to `.env` too.
+5. Restart `./gradlew bootRun` and check the log for `Google sign-in: on`, `Facebook sign-in: on` and `Phone sign-in: on`.
 
 `bootRun` reads `.env` through the `local` profile. Without a key in it, the server makes up a temporary one and says so; access tokens then stop working at every restart, and the app recovers by refreshing.
 
@@ -73,6 +95,7 @@ Access tokens cannot be revoked. After a logout they keep working until they exp
 ## Accounts
 
 - The first sign-in with a Google or Facebook account creates a CatchU account. The provider's name, email and photo fill it in, and onboarding is still needed (`onboardingCompleted: false`).
+- The first phone sign-in creates an account with no name, email or photo. The app asks for a name before anything else.
 - A new Google account whose **verified** email matches a verified email of an existing account joins that account instead (`isNewUser: false`). Facebook does not say whether it checked an email, so Facebook sign-ins never join accounts this way.
 - Linking a second provider on purpose (`POST /v1/me/identities`) is not built yet.
 
@@ -86,3 +109,5 @@ Access tokens cannot be revoked. After a logout they keep working until they exp
 | Google `401`, log `requested by client ...` | `CATCHU_GOOGLE_ANDROID_CLIENT_IDS` is set, but this build's Android client is not in it |
 | Facebook `401`, log `Facebook answered 400: ... signature` | Wrong `CATCHU_FACEBOOK_APP_SECRET` |
 | Facebook `401`, log `issued to app ...` | The app and the server use different Facebook app IDs |
+| Phone `401`, log `Rejected a Firebase ID token: ... audience` or `issuer` | `CATCHU_FIREBASE_PROJECT_ID` is not the project of the app's `google-services.json` |
+| Phone `401`, log `not from phone sign-in` | The token is from another kind of Firebase sign-in, such as anonymous |

@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
@@ -29,15 +30,16 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Google's key endpoint and the two Facebook Graph API calls, on a local port. Google ID tokens
- * are signed with {@link #googleKey}, and Facebook tokens are whatever {@link #addFacebookToken}
- * registered. Nothing leaves the machine.
+ * Google's and Firebase's key endpoints and the two Facebook Graph API calls, on a local port.
+ * Google ID tokens are signed with {@link #googleKey}, Firebase ID tokens with {@link #firebaseKey},
+ * and Facebook tokens are whatever {@link #addFacebookToken} registered. Nothing leaves the machine.
  */
 public final class ProviderStub {
 
     public static final String GOOGLE_CLIENT_ID = "test-web-client.apps.googleusercontent.com";
     public static final String FACEBOOK_APP_ID = "1234567890";
     public static final String FACEBOOK_APP_SECRET = "test-app-secret";
+    public static final String FIREBASE_PROJECT_ID = "test-catchu";
 
     private static ProviderStub shared;
 
@@ -45,19 +47,23 @@ public final class ProviderStub {
     public record FacebookUser(String appId, String id, String name, String email) {}
 
     public final RSAKey googleKey;
+    public final RSAKey firebaseKey;
     private final HttpServer server;
     private final Map<String, FacebookUser> facebookTokens = new ConcurrentHashMap<>();
     private volatile boolean googleDown;
     private volatile boolean facebookDown;
+    private volatile boolean firebaseDown;
 
     public ProviderStub() {
         try {
             googleKey = new RSAKeyGenerator(2048).keyIDFromThumbprint(true).generate();
+            firebaseKey = new RSAKeyGenerator(2048).keyIDFromThumbprint(true).generate();
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         } catch (IOException | JOSEException e) {
             throw new IllegalStateException(e);
         }
         server.createContext("/google/certs", this::googleCerts);
+        server.createContext("/firebase/jwks", this::firebaseKeys);
         server.createContext("/facebook/", this::facebook);
         server.start();
     }
@@ -78,8 +84,16 @@ public final class ProviderStub {
         return URI.create(baseUrl() + "/facebook");
     }
 
+    public URI firebaseJwksUri() {
+        return URI.create(baseUrl() + "/firebase/jwks");
+    }
+
     public void setGoogleDown(boolean down) {
         googleDown = down;
+    }
+
+    public void setFirebaseDown(boolean down) {
+        firebaseDown = down;
     }
 
     public void setFacebookDown(boolean down) {
@@ -112,9 +126,49 @@ public final class ProviderStub {
                 .claim("name", name)
                 .claim("picture", "https://lh3.googleusercontent.com/a/" + subject);
         changes.accept(claims);
+        return sign(key, claims.build());
+    }
+
+    /**
+     * A Firebase ID token from phone sign-in for CatchU's project, valid for an hour. {@code changes}
+     * can break it.
+     */
+    public String firebasePhoneToken(String uid, String phoneNumber, Consumer<JWTClaimsSet.Builder> changes) {
+        return signFirebaseToken(firebaseKey, uid, phoneNumber, changes);
+    }
+
+    public String firebasePhoneToken(String uid, String phoneNumber) {
+        return firebasePhoneToken(uid, phoneNumber, claims -> {});
+    }
+
+    /** Signs like Firebase, with any key: pass another key to forge a token. */
+    public static String signFirebaseToken(RSAKey key, String uid, String phoneNumber,
+            Consumer<JWTClaimsSet.Builder> changes) {
+        Instant now = Instant.now();
+        JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder()
+                .issuer("https://securetoken.google.com/" + FIREBASE_PROJECT_ID)
+                .audience(FIREBASE_PROJECT_ID)
+                .subject(uid)
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(3600)))
+                .claim("auth_time", now.getEpochSecond())
+                .claim("user_id", uid)
+                .claim("phone_number", phoneNumber)
+                .claim("firebase", Map.of(
+                        "identities", Map.of("phone", List.of(phoneNumber)),
+                        "sign_in_provider", "phone"));
+        changes.accept(claims);
+        return sign(key, claims.build());
+    }
+
+    public void addFacebookToken(String token, FacebookUser user) {
+        facebookTokens.put(token, user);
+    }
+
+    private static String sign(RSAKey key, JWTClaimsSet claims) {
         SignedJWT jwt = new SignedJWT(
                 new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).type(JOSEObjectType.JWT).build(),
-                claims.build());
+                claims);
         try {
             jwt.sign(new RSASSASigner(key));
         } catch (JOSEException e) {
@@ -123,8 +177,12 @@ public final class ProviderStub {
         return jwt.serialize();
     }
 
-    public void addFacebookToken(String token, FacebookUser user) {
-        facebookTokens.put(token, user);
+    private void firebaseKeys(HttpExchange exchange) throws IOException {
+        if (firebaseDown) {
+            respond(exchange, 503, "{}");
+            return;
+        }
+        respond(exchange, 200, new JWKSet(firebaseKey.toPublicJWK()).toString());
     }
 
     private String baseUrl() {

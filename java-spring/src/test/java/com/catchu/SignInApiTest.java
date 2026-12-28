@@ -41,6 +41,10 @@ class SignInApiTest extends AbstractIntegrationTest {
         return postJson("/v1/auth/google", "{\"idToken\":\"" + idToken + "\"}");
     }
 
+    private ResultActions signInWithPhone(String idToken) throws Exception {
+        return postJson("/v1/auth/phone", "{\"idToken\":\"" + idToken + "\"}");
+    }
+
     private JsonNode body(ResultActions response) throws Exception {
         return json.readTree(response.andReturn().getResponse().getContentAsString());
     }
@@ -74,6 +78,25 @@ class SignInApiTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(session.at("/user/id").asText()))
                 .andExpect(jsonPath("$.onboardingCompleted").value(false));
+    }
+
+    @Test
+    void firstPhoneSignInCreatesAnAccountThatStillNeedsAName() throws Exception {
+        String uid = "firebase-" + UUID.randomUUID();
+        String first = body(signInWithPhone(PROVIDERS.firebasePhoneToken(uid, "+919812345678"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isNewUser").value(true))
+                .andExpect(jsonPath("$.user.onboardingCompleted").value(false))
+                .andExpect(jsonPath("$.user.identities", contains("PHONE")))
+                // Phone sign-in brings no name: the app asks for one. The number is not stored.
+                .andExpect(jsonPath("$.user.displayName").doesNotExist())
+                .andExpect(jsonPath("$.user.phoneNumber").doesNotExist()))
+                .at("/user/id").asText();
+
+        signInWithPhone(PROVIDERS.firebasePhoneToken(uid, "+919812345678"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.isNewUser").value(false))
+                .andExpect(jsonPath("$.user.id").value(first));
     }
 
     @Test
@@ -122,6 +145,10 @@ class SignInApiTest extends AbstractIntegrationTest {
         postJson("/v1/auth/facebook", "{\"accessToken\":\"made-up\"}")
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        signInWithPhone(PROVIDERS.firebasePhoneToken("uid-1", "+919812345678",
+                        claims -> claims.audience("another-project")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 
     @Test
@@ -135,6 +162,9 @@ class SignInApiTest extends AbstractIntegrationTest {
     @Test
     void aMissingTokenIs400() throws Exception {
         postJson("/v1/auth/google", "{}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        postJson("/v1/auth/phone", "{\"idToken\":\"\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
         postJson("/v1/auth/refresh", "{\"refreshToken\":\" \"}").andExpect(status().isBadRequest());

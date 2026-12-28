@@ -23,7 +23,7 @@ class GoogleTokenVerifierTest {
 
     private static GoogleTokenVerifier verifier(List<String> clientIds, List<String> androidClientIds) {
         return new GoogleTokenVerifier(new SignInProperties(Duration.ofSeconds(2),
-                new SignInProperties.Google(clientIds, androidClientIds, GOOGLE.googleJwksUri()), null));
+                new SignInProperties.Google(clientIds, androidClientIds, GOOGLE.googleJwksUri()), null, null));
     }
 
     private final GoogleTokenVerifier verifier = verifier(List.of(GOOGLE_CLIENT_ID), List.of());

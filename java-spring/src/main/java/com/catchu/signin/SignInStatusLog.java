@@ -34,5 +34,11 @@ class SignInStatusLog implements ApplicationRunner {
             log.info("Facebook sign-in: off. Set CATCHU_FACEBOOK_APP_ID and CATCHU_FACEBOOK_APP_SECRET"
                     + " (see docs/social-sign-in.md)");
         }
+        var firebase = properties.firebase();
+        if (firebase.configured()) {
+            log.info("Phone sign-in: on, for Firebase project {}", firebase.projectId());
+        } else {
+            log.info("Phone sign-in: off. Set CATCHU_FIREBASE_PROJECT_ID (see docs/social-sign-in.md)");
+        }
     }
 }

@@ -6,18 +6,19 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Google and Facebook settings. A provider whose values are blank is switched off: its sign-in
- * call answers 503 SIGN_IN_NOT_CONFIGURED. See docs/social-sign-in.md.
+ * Google, Facebook and phone (Firebase) settings. A provider whose values are blank is switched
+ * off: its sign-in call answers 503 SIGN_IN_NOT_CONFIGURED. See docs/social-sign-in.md.
  *
- * @param httpTimeout connect and read timeout for calls to Google and Facebook
+ * @param httpTimeout connect and read timeout for calls to Google, Facebook and Firebase
  */
 @ConfigurationProperties("catchu.sign-in")
-record SignInProperties(Duration httpTimeout, Google google, Facebook facebook) {
+record SignInProperties(Duration httpTimeout, Google google, Facebook facebook, Firebase firebase) {
 
     SignInProperties {
         httpTimeout = httpTimeout == null ? Duration.ofSeconds(5) : httpTimeout;
         google = google == null ? new Google(null, null, null) : google;
         facebook = facebook == null ? new Facebook(null, null, null, null) : facebook;
+        firebase = firebase == null ? new Firebase(null, null) : firebase;
     }
 
     /**
@@ -65,6 +66,28 @@ record SignInProperties(Duration httpTimeout, Google google, Facebook facebook) 
         public String toString() {
             return "Facebook[appId=" + appId + ", appSecret=" + (appSecret.isEmpty() ? "" : "******")
                     + ", graphUrl=" + graphUrl + ", graphVersion=" + graphVersion + "]";
+        }
+    }
+
+    /**
+     * Phone sign-in: the app texts and checks the code through Firebase Authentication, then sends
+     * the Firebase ID token.
+     *
+     * @param projectId the Firebase project's ID (Project settings, General), the same project as
+     *     the app's google-services.json. Tokens must be issued by it and for it
+     * @param jwksUri where Firebase publishes the keys that sign ID tokens
+     */
+    record Firebase(String projectId, URI jwksUri) {
+
+        Firebase {
+            projectId = projectId == null ? "" : projectId.strip();
+            jwksUri = jwksUri == null
+                    ? URI.create("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+                    : jwksUri;
+        }
+
+        boolean configured() {
+            return !projectId.isEmpty();
         }
     }
 

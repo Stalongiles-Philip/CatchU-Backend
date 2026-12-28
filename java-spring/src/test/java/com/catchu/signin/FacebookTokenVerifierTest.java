@@ -22,7 +22,7 @@ class FacebookTokenVerifierTest {
 
     private static FacebookTokenVerifier verifier(String appId, String appSecret) {
         return new FacebookTokenVerifier(new SignInProperties(Duration.ofSeconds(2), null,
-                new SignInProperties.Facebook(appId, appSecret, FACEBOOK.facebookGraphUrl(), null)),
+                new SignInProperties.Facebook(appId, appSecret, FACEBOOK.facebookGraphUrl(), null), null),
                 RestClient.builder());
     }
 

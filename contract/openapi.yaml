@@ -1,10 +1,11 @@
 openapi: 3.0.3
 info:
   title: CatchU API
-  version: 0.3.0
+  version: 0.4.0
   description: >
     The part of the CatchU contract that this server implements so far: sign-in with
-    Google and Facebook, sessions, and the read-only calls behind the app's screens.
+    Google, Facebook and a phone number (through Firebase), sessions, and the read-only
+    calls behind the app's screens.
     The full contract is docs/api/openapi.yaml in the Android repo; where they overlap,
     this file follows it. Fields without a value are left out, never sent as null, in
     every schema the full contract defines (AuthSession, TokenPair, User).
@@ -71,6 +72,32 @@ paths:
               required: [accessToken]
               properties:
                 accessToken: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/AuthSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '503': { $ref: '#/components/responses/SignInUnavailable' }
+
+  /v1/auth/phone:
+    post:
+      summary: Sign in with the Firebase ID token from phone sign-in
+      description: >
+        The app sends the code and checks it through Firebase Authentication, then sends the
+        ID token it gets. The token must be signed by Firebase, issued by and for the project
+        in CATCHU_FIREBASE_PROJECT_ID, and come from a sign-in with a phone number. The first
+        sign-in creates the account, without a name: the app asks for one. The server keeps
+        Firebase's user id, not the number.
+      operationId: signInWithPhone
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string, description: Firebase ID token }
       responses:
         '200': { $ref: '#/components/responses/AuthSession' }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -215,7 +242,8 @@ components:
     SignInUnavailable:
       description: >
         Not the caller's fault: the provider is not set up on this server
-        (SIGN_IN_NOT_CONFIGURED), or Google or Facebook could not be reached (PROVIDER_UNAVAILABLE)
+        (SIGN_IN_NOT_CONFIGURED), or Google, Facebook or Firebase could not be reached
+        (PROVIDER_UNAVAILABLE)
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

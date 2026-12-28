@@ -28,13 +28,24 @@ class SignInController {
         }
     }
 
+    record PhoneSignInRequest(String idToken) {
+
+        @Override
+        public String toString() {
+            return "PhoneSignInRequest[]";
+        }
+    }
+
     private final GoogleTokenVerifier google;
     private final FacebookTokenVerifier facebook;
+    private final FirebaseTokenVerifier firebase;
     private final SignInService signIn;
 
-    SignInController(GoogleTokenVerifier google, FacebookTokenVerifier facebook, SignInService signIn) {
+    SignInController(GoogleTokenVerifier google, FacebookTokenVerifier facebook, FirebaseTokenVerifier firebase,
+            SignInService signIn) {
         this.google = google;
         this.facebook = facebook;
+        this.firebase = firebase;
         this.signIn = signIn;
     }
 
@@ -51,6 +62,14 @@ class SignInController {
     AuthSession facebook(@RequestBody FacebookSignInRequest body) {
         return signIn.signIn(
                 facebook.verify(required(body == null ? null : body.accessToken(), "accessToken")));
+    }
+
+    @PostMapping("/phone")
+    @SecurityRequirements
+    @Operation(summary = "Sign in with the Firebase ID token from phone sign-in. Creates the account on first"
+            + " sign-in.")
+    AuthSession phone(@RequestBody PhoneSignInRequest body) {
+        return signIn.signIn(firebase.verify(required(body == null ? null : body.idToken(), "idToken")));
     }
 
     private static String required(String value, String field) {
